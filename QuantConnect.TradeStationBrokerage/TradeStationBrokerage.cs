@@ -1566,7 +1566,8 @@ public partial class TradeStationBrokerage : Brokerage
 
     /// <summary>
     /// Whether a reconnect snapshot frame reports a fill Lean doesn't have: a soft-rejected cancel closed the order
-    /// as canceled, but TradeStation filled it
+    /// as canceled, but TradeStation filled it. A canceled order stays canceled in Lean when a fill arrives after
+    /// the cancel, so the order, or a combo's legs that hadn't filled, can be canceled with part of the fill booked
     /// </summary>
     /// <param name="brokerageOrder">The snapshot frame</param>
     /// <param name="leanOrders">The Lean orders of the frame's brokerage order</param>
@@ -1584,6 +1585,11 @@ public partial class TradeStationBrokerage : Brokerage
             if (leanOrder == null)
             {
                 return false;
+            }
+            if (leanOrder.Status == OrderStatus.Filled)
+            {
+                // A combo leg that filled before the cancel: Lean has its fill
+                continue;
             }
             var ticket = OrderProvider.GetOrderTicket(leanOrder.Id);
             if (leanOrder.Status != OrderStatus.Canceled || ticket == null)
