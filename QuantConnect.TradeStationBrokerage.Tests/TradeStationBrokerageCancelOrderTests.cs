@@ -137,6 +137,69 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             Assert.AreEqual(10m, orderEvents.Sum(e => e.FillQuantity));
         }
 
+        // A combo whose AAPL leg filled live: the cancel of its MSFT leg is soft-rejected, a late partial fill books 1
+        // of MSFT's 2 while the leg stays canceled, as Lean's transaction handler keeps it, and a reconnect snapshot
+        // recovers the other 1 once, without AAPL's fill again
+        [Test]
+        public void ReconnectSnapshotRecoversRemainingFillOfComboLegClosedByCancelSoftReject()
+        {
+            var orderProvider = new OrderProvider();
+            var brokerage = CreateBrokerage(orderProvider, _ => throw new Exception("Not an open order."));
+
+            var groupOrderManager = new GroupOrderManager(1, legCount: 2, quantity: 2);
+            var legs = new[] { Symbols.AAPL, Symbols.MSFT }.Select(symbol =>
+            {
+                var leg = new ComboMarketOrder(symbol, 2, DateTime.UtcNow, groupOrderManager) { Status = OrderStatus.Submitted };
+                leg.BrokerId.Add("957819089");
+                orderProvider.Add(leg);
+                groupOrderManager.OrderIds.Add(leg.Id);
+                return leg;
+            }).ToList();
+            var (aapl, msft) = (legs[0], legs[1]);
+
+            var orderEvents = new List<OrderEvent>();
+            brokerage.OrdersStatusChanged += (_, events) =>
+            {
+                orderEvents.AddRange(events);
+                foreach (var orderEvent in events)
+                {
+                    var order = orderProvider.GetOrderById(orderEvent.OrderId);
+                    var wasCanceled = order.Status == OrderStatus.Canceled;
+                    orderProvider.HandleOrderEvent(orderEvent);
+                    // as Lean's transaction handler does, a partial fill books but doesn't reopen a canceled order
+                    if (wasCanceled && orderEvent.Status == OrderStatus.PartiallyFilled)
+                    {
+                        order.Status = OrderStatus.Canceled;
+                    }
+                }
+            };
+
+            brokerage.HandleTradeStationMessage(@"{""StreamStatus"": ""EndSnapshot""}");
+            brokerage.HandleTradeStationMessage(ComboJson("FPR", 2, 0));
+            Assert.AreEqual(OrderStatus.Filled, aapl.Status);
+
+            msft.Status = OrderStatus.CancelPending;
+            Assert.IsTrue(brokerage.CancelOrder(msft));
+            Assert.AreEqual(OrderStatus.Canceled, msft.Status);
+
+            brokerage.HandleTradeStationMessage(ComboJson("FPR", 2, 1));
+            Assert.AreEqual(OrderStatus.Canceled, msft.Status);
+            Assert.AreEqual(1m, orderEvents.Where(e => e.OrderId == msft.Id).Sum(e => e.FillQuantity));
+
+            TradeStationBrokerageStreamEventsTests.EnterReconnectSnapshotWindow(brokerage);
+            brokerage.HandleTradeStationMessage(ComboJson("FLL", 2, 2));
+
+            Assert.AreEqual(2m, orderEvents.Where(e => e.OrderId == aapl.Id).Sum(e => e.FillQuantity));
+            Assert.AreEqual(2m, orderEvents.Where(e => e.OrderId == msft.Id).Sum(e => e.FillQuantity));
+            Assert.AreEqual(OrderStatus.Filled, msft.Status);
+
+            // A later reconnect snapshot must not report the same fills again
+            TradeStationBrokerageStreamEventsTests.EnterReconnectSnapshotWindow(brokerage);
+            brokerage.HandleTradeStationMessage(ComboJson("FLL", 2, 2));
+
+            Assert.AreEqual(4m, orderEvents.Sum(e => e.FillQuantity));
+        }
+
         // An order a soft-rejected cancel closed, which the brokerage reports as canceled, emits no second cancel
         [Test]
         public void ReconnectSnapshotSkipsCancelOfOrderClosedByCancelSoftReject()
@@ -665,6 +728,43 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             ""StatusDescription"": ""Filled"",
             ""UnbundledRouteFee"": ""0""
         }";
+
+        private static string ComboJson(string status, int aaplFilled, int msftFilled) => $@"{{
+            ""AccountID"": ""SIM2784990M"",
+            {(status == "FLL" ? @"""ClosedDateTime"": ""2026-06-23T16:06:00Z""," : string.Empty)}
+            ""CommissionFee"": ""{(status == "FLL" ? 1 : 0)}"",
+            ""Currency"": ""USD"",
+            ""Duration"": ""DAY"",
+            ""Legs"": [
+                {{
+                    ""AssetType"": ""STOCK"",
+                    ""BuyOrSell"": ""Buy"",
+                    ""ExecQuantity"": ""{aaplFilled}"",
+                    ""ExecutionPrice"": ""100"",
+                    ""OpenOrClose"": ""Open"",
+                    ""QuantityOrdered"": ""2"",
+                    ""QuantityRemaining"": ""{2 - aaplFilled}"",
+                    ""Symbol"": ""AAPL""
+                }},
+                {{
+                    ""AssetType"": ""STOCK"",
+                    ""BuyOrSell"": ""Buy"",
+                    ""ExecQuantity"": ""{msftFilled}"",
+                    ""ExecutionPrice"": ""200"",
+                    ""OpenOrClose"": ""Open"",
+                    ""QuantityOrdered"": ""2"",
+                    ""QuantityRemaining"": ""{2 - msftFilled}"",
+                    ""Symbol"": ""MSFT""
+                }}
+            ],
+            ""OpenedDateTime"": ""2026-06-23T16:06:00Z"",
+            ""OrderID"": ""957819089"",
+            ""OrderType"": ""Market"",
+            ""Routing"": ""Intelligent"",
+            ""Status"": ""{status}"",
+            ""StatusDescription"": ""{(status == "FLL" ? "Filled" : "Partial Fill (alive)")}"",
+            ""UnbundledRouteFee"": ""0""
+        }}";
 
         private static StopMarketOrder CreateCancelPendingOrder(OrderProvider orderProvider, string brokerageOrderId)
         {
