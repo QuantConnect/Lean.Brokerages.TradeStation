@@ -143,9 +143,19 @@ public class TradeStationSymbolMapper : ISymbolMapper
     /// <example>{AAPL 240510C167.5}</example>
     private string GenerateBrokerageOption(Symbol symbol)
     {
+        // An index option or an option created with a root of its own (an adjusted contract, SQQQ2 on SQQQ) trades under it
         var ticker = symbol.ID.SecurityType == SecurityType.IndexOption
             ? symbol.Canonical.Value.Replace("?", string.Empty)
-            : SecurityIdentifier.Ticker(symbol.Underlying, DateTime.UtcNow);
+            : symbol.ID.Symbol;
+
+        // A standard equity option trades under its underlying's current ticker, which a SID created unmapped (mapSymbol: false)
+        // can't resolve: from its default date the map files find whichever company first used its ticker (an unmapped GOOG's is GOOGL)
+        var underlying = symbol.Underlying;
+        if (symbol.ID.SecurityType == SecurityType.Option && ticker == underlying.ID.Symbol)
+        {
+            ticker = underlying.ID.Date == SecurityIdentifier.DefaultDate ? underlying.Value : SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
+        }
+
         // TradeStation rejects strikes with trailing zeros (327.500 -> 327.5); keep the separator culture-invariant
         return $"{ticker} {symbol.ID.Date:yyMMdd}{symbol.ID.OptionRight.ToString()[0]}{symbol.ID.StrikePrice.NormalizeToStr()}";
     }

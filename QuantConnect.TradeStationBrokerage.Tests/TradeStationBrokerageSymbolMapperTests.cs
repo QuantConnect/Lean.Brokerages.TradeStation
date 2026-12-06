@@ -191,6 +191,18 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
                 var GOOGL = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
                 yield return new TestCaseData(GOOGL, "GOOGL");
                 yield return new TestCaseData(Symbol.CreateOption(GOOGL, Market.USA, SecurityType.Option.DefaultOptionStyle(), OptionRight.Put, 180m, new DateTime(2024, 12, 06)), "GOOGL 241206P180");
+
+                // An unmapped SID has no history to resolve a rename from: map files would resolve GOOG to the company that first used it, today's GOOGL
+                yield return new TestCaseData(Symbol.CreateOption("GOOG", Market.USA, OptionStyle.American, OptionRight.Call, 290m, new DateTime(2027, 3, 19), mapSymbol: false), "GOOG 270319C290");
+
+                // An option created with a root of its own (an adjusted contract) trades under it, which names another contract than the standard root
+                var SQQQ = Symbol.Create("SQQQ", SecurityType.Equity, Market.USA);
+                yield return new TestCaseData(Symbol.CreateOption(SQQQ, "SQQQ2", Market.USA, OptionStyle.American, OptionRight.Call, 18m, new DateTime(2027, 1, 15)), "SQQQ2 270115C18");
+                yield return new TestCaseData(Symbol.CreateOption(GOOGL, "GOOGL1", Market.USA, OptionStyle.American, OptionRight.Call, 18m, new DateTime(2027, 1, 15)), "GOOGL1 270115C18");
+
+                // BAC was first listed as NB: a symbol carrying its first ticker (an order reloaded from disk) still maps to today's
+                var BAC = Symbol.Create("BAC", SecurityType.Equity, Market.USA);
+                yield return new TestCaseData(Symbol.CreateOption(new Symbol(BAC.ID, "NB"), Market.USA, OptionStyle.American, OptionRight.Call, 30m, new DateTime(2027, 3, 19)), "BAC 270319C30");
             }
 
         }
