@@ -15,6 +15,7 @@
 
 using System;
 using System.Linq;
+using System.Globalization;
 using QuantConnect.Util;
 using QuantConnect.Interfaces;
 using QuantConnect.Securities;
@@ -162,8 +163,8 @@ public class TradeStationSymbolMapper : ISymbolMapper
             ticker = SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
         }
 
-        // TradeStation rejects strikes with trailing zeros (327.500 -> 327.5); keep the separator culture-invariant
-        return $"{ticker} {symbol.ID.Date:yyMMdd}{symbol.ID.OptionRight.ToString()[0]}{symbol.ID.StrikePrice.NormalizeToStr()}";
+        // TradeStation rejects strikes with trailing zeros (327.500 -> 327.5); keep the separator and the expiry's calendar culture-invariant
+        return $"{ticker} {symbol.ID.Date.ToString("yyMMdd", CultureInfo.InvariantCulture)}{symbol.ID.OptionRight.ToString()[0]}{symbol.ID.StrikePrice.NormalizeToStr()}";
     }
 
     /// <summary>

@@ -14,6 +14,7 @@
 */
 
 using System;
+using System.Globalization;
 using NUnit.Framework;
 using QuantConnect.Tests;
 using QuantConnect.Securities;
@@ -226,6 +227,24 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             Assert.IsNotNull(brokerageSymbol);
             Assert.IsNotEmpty(brokerageSymbol);
             Assert.That(brokerageSymbol, Is.EqualTo(expectedBrokerageSymbol));
+        }
+
+        // The Thai culture's calendar is Buddhist: 2027 is its 2570
+        [Test]
+        public void FormatsTheOptionExpiryWithTheGregorianCalendarUnderAnyCulture()
+        {
+            var culture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+                var option = Symbol.CreateOption(Symbol.Create("AIV", SecurityType.Equity, Market.USA), Market.USA, OptionStyle.American, OptionRight.Call, 2.5m, new DateTime(2027, 1, 15));
+
+                Assert.That(_symbolMapper.GetBrokerageSymbol(option), Is.EqualTo("AIV 270115C2.5"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = culture;
+            }
         }
 
         [TestCase("ESZ24", "ES")]
