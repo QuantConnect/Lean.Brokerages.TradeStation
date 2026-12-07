@@ -153,12 +153,13 @@ public class TradeStationSymbolMapper : ISymbolMapper
 
         // A standard equity option trades under its underlying's current ticker. Its root is a ticker the underlying traded under, its first
         // one or the one of the day it was created (GOOG, first listed as GOOCV), which an adjusted root never is. A SID created unmapped
-        // (mapSymbol: false) can't resolve it: from its default date the map files find whichever company first used its ticker (an unmapped GOOG's is GOOGL)
+        // (mapSymbol: false) has no ticker history: from its default date the map files find whichever company first used its ticker
+        // (an unmapped GOOG's is GOOGL), so its option keeps its root
         var underlying = symbol.Underlying;
-        if (symbol.ID.SecurityType == SecurityType.Option && (ticker == underlying.ID.Symbol
+        if (symbol.ID.SecurityType == SecurityType.Option && underlying.ID.Date != SecurityIdentifier.DefaultDate && (ticker == underlying.ID.Symbol
             || Composer.Instance.GetPart<IMapFileProvider>().Get(AuxiliaryDataKey.Create(underlying)).ResolveMapFile(underlying).Any(row => row.MappedSymbol == ticker)))
         {
-            ticker = underlying.ID.Date == SecurityIdentifier.DefaultDate ? underlying.Value : SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
+            ticker = SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
         }
 
         // TradeStation rejects strikes with trailing zeros (327.500 -> 327.5); keep the separator culture-invariant

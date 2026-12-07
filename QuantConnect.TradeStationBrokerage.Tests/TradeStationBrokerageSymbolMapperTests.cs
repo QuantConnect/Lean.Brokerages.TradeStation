@@ -194,6 +194,12 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
                 // An unmapped SID has no history to resolve a rename from: map files would resolve GOOG to the company that first used it, today's GOOGL
                 yield return new TestCaseData(Symbol.CreateOption("GOOG", Market.USA, OptionStyle.American, OptionRight.Call, 290m, new DateTime(2027, 3, 19), mapSymbol: false), "GOOG 270319C290");
+                // and its option keeps its own root: an unmapped GOOG's map files, today's GOOGL's, don't make a GOOGL root standard,
+                // nor does an alias replace the SID's ticker
+                var unmappedGOOG = new Symbol(SecurityIdentifier.GenerateEquity("GOOG", Market.USA, mapSymbol: false), "GOOG");
+                yield return new TestCaseData(Symbol.CreateOption(unmappedGOOG, "GOOGL", Market.USA, OptionStyle.American, OptionRight.Call, 290m, new DateTime(2027, 3, 19)), "GOOGL 270319C290");
+                var unmappedAAPLAliasedMSFT = new Symbol(SecurityIdentifier.GenerateEquity("AAPL", Market.USA, mapSymbol: false), "MSFT");
+                yield return new TestCaseData(Symbol.CreateOption(unmappedAAPLAliasedMSFT, Market.USA, OptionStyle.American, OptionRight.Call, 300m, new DateTime(2027, 3, 19)), "AAPL 270319C300");
 
                 // An option created with a root of its own (an adjusted contract) trades under it, which names another contract than the standard root
                 var SQQQ = Symbol.Create("SQQQ", SecurityType.Equity, Market.USA);
