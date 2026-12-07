@@ -1626,7 +1626,15 @@ public partial class TradeStationBrokerage : Brokerage
             return leanOrders[0];
         }
 
-        // If there are multiple orders, find the one that matches the leg's symbol
+        // If there are multiple orders, find the one submitted as the leg's contract: the symbol the contract reads back as
+        // can be another symbol of it (an order or history request on an unmapped GOOG's option formats the mapped one's contract)
+        var submittedOrder = leanOrders.FirstOrDefault(order => string.Equals(_symbolMapper.GetBrokerageSymbol(order.Symbol), leg.Symbol, StringComparison.OrdinalIgnoreCase));
+        if (submittedOrder != null)
+        {
+            return submittedOrder;
+        }
+
+        // Otherwise, find the one that matches the leg's symbol
         if (!_symbolMapper.TryGetLeanSymbol(leg.Symbol, leg.AssetType, leg.ExpirationDate, out var leanSymbol))
         {
             OnMessage(new BrokerageMessageEvent(BrokerageMessageType.Error, -1, $"{nameof(TradeStationBrokerage)}.{nameof(HandleTradeStationMessage)}: " +

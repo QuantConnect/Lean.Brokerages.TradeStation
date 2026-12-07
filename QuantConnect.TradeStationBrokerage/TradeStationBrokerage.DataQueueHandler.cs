@@ -70,6 +70,12 @@ public partial class TradeStationBrokerage : IDataQueueHandler
     protected IDataAggregator _aggregator;
 
     /// <summary>
+    /// The subscribed symbol each quote stream symbol belongs to: an order or history request formatted for another symbol of the
+    /// same contract (an unmapped GOOG's option is the mapped one's) changes what the symbol mapper reads back, not this
+    /// </summary>
+    private readonly ConcurrentDictionary<string, Symbol> _subscribedSymbolByBrokerageSymbol = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Sets the job we're subscribing for
     /// </summary>
     /// <param name="job">Job we're subscribing for</param>
@@ -131,8 +137,16 @@ public partial class TradeStationBrokerage : IDataQueueHandler
     private bool Subscribe(IEnumerable<Symbol> symbols)
     {
         var subscribedBrokerageSymbolsQueue = new Queue<string>();
-        foreach (var brokerageSymbol in symbols.Select(_symbolMapper.GetBrokerageSymbol))
+        foreach (var symbol in symbols)
         {
+            var brokerageSymbol = _symbolMapper.GetBrokerageSymbol(symbol);
+            // Another symbol of the same contract would take over its quotes, then end them on unsubscribe
+            var subscribed = _subscribedSymbolByBrokerageSymbol.GetOrAdd(brokerageSymbol, symbol);
+            if (subscribed != symbol)
+            {
+                OnMessage(new BrokerageMessageEvent(BrokerageMessageType.Warning, -1, $"{symbol} was not subscribed: {subscribed} already receives the data of '{brokerageSymbol}'."));
+                continue;
+            }
             subscribedBrokerageSymbolsQueue.Enqueue(brokerageSymbol);
         }
 
@@ -164,8 +178,13 @@ public partial class TradeStationBrokerage : IDataQueueHandler
     {
         var streamsToRemove = new List<StreamingTaskManager>();
 
-        foreach (var brokerageSymbol in symbols.Select(_symbolMapper.GetBrokerageSymbol))
+        foreach (var symbol in symbols)
         {
+            var brokerageSymbol = _symbolMapper.GetBrokerageSymbol(symbol);
+            if (!_subscribedSymbolByBrokerageSymbol.TryRemove(KeyValuePair.Create(brokerageSymbol, symbol)))
+            {
+                continue;
+            }
             foreach (var streamQuoteTask in _quoteStreamManagers.Where(x => x.RemoveSubscriptionItem(brokerageSymbol)))
             {
                 if (streamQuoteTask.IsSubscriptionBrokerageTickerEmpty)
@@ -226,7 +245,7 @@ public partial class TradeStationBrokerage : IDataQueueHandler
             return;
         }
 
-        if (!_symbolMapper.TryGetLeanSymbol(quote.Symbol, default, default, out var leanSymbol))
+        if (!_subscribedSymbolByBrokerageSymbol.TryGetValue(quote.Symbol, out var leanSymbol) && !_symbolMapper.TryGetLeanSymbol(quote.Symbol, default, default, out leanSymbol))
         {
             Log.Error($"{nameof(TradeStationBrokerage)}.{nameof(HandleQuoteEvents)}: Failed to map symbol '{quote.Symbol}' from received quote: {quote}.");
             return;
