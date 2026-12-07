@@ -203,6 +203,11 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
                 // BAC was first listed as NB: a symbol carrying its first ticker (an order reloaded from disk) still maps to today's
                 var BAC = Symbol.Create("BAC", SecurityType.Equity, Market.USA);
                 yield return new TestCaseData(Symbol.CreateOption(new Symbol(BAC.ID, "NB"), Market.USA, OptionStyle.American, OptionRight.Call, 30m, new DateTime(2027, 3, 19)), "BAC 270319C30");
+
+                // The live option chain creates a contract with its underlying's ticker of that day as root: WM, first listed as UW,
+                // had contracts created as WMI, which follow the later rename to WM
+                var WM = Symbol.Create("WM", SecurityType.Equity, Market.USA);
+                yield return new TestCaseData(Symbol.CreateOption(WM, "WMI", Market.USA, OptionStyle.American, OptionRight.Call, 50m, new DateTime(2027, 1, 15)).UpdateMappedSymbol("WM"), "WM 270115C50");
             }
 
         }

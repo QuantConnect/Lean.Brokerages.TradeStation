@@ -15,7 +15,10 @@
 
 using System;
 using System.Linq;
+using QuantConnect.Util;
+using QuantConnect.Interfaces;
 using QuantConnect.Securities;
+using QuantConnect.Data.Auxiliary;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
@@ -148,10 +151,12 @@ public class TradeStationSymbolMapper : ISymbolMapper
             ? symbol.Canonical.Value.Replace("?", string.Empty)
             : symbol.ID.Symbol;
 
-        // A standard equity option trades under its underlying's current ticker, which a SID created unmapped (mapSymbol: false)
-        // can't resolve: from its default date the map files find whichever company first used its ticker (an unmapped GOOG's is GOOGL)
+        // A standard equity option trades under its underlying's current ticker. Its root is a ticker the underlying traded under, its first
+        // one or the one of the day it was created (GOOG, first listed as GOOCV), which an adjusted root never is. A SID created unmapped
+        // (mapSymbol: false) can't resolve it: from its default date the map files find whichever company first used its ticker (an unmapped GOOG's is GOOGL)
         var underlying = symbol.Underlying;
-        if (symbol.ID.SecurityType == SecurityType.Option && ticker == underlying.ID.Symbol)
+        if (symbol.ID.SecurityType == SecurityType.Option && (ticker == underlying.ID.Symbol
+            || Composer.Instance.GetPart<IMapFileProvider>().Get(AuxiliaryDataKey.Create(underlying)).ResolveMapFile(underlying).Any(row => row.MappedSymbol == ticker)))
         {
             ticker = underlying.ID.Date == SecurityIdentifier.DefaultDate ? underlying.Value : SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
         }
