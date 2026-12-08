@@ -333,6 +333,32 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
                 Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
             }
         }
+
+        [Test]
+        public void LookupSymbolsResolvesTheUnderlyingCurrentTickerBySid()
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+            // Class A's SID under the ticker it first traded as, which is Class C's ticker today
+            var option = Symbol.CreateCanonicalOption(new Symbol(googl.ID, "GOOG"));
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(option, false).ToList();
+
+            Assert.IsNotEmpty(options);
+            Assert.IsTrue(options.All(x => x.Underlying == googl && x.Underlying.Value == "GOOGL"));
+            Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+        }
+
+        [Test]
+        public void LookupSymbolsDoesNotReturnTheDefaultChainForAnotherRoot()
+        {
+            var aapl = Symbol.Create("AAPL", SecurityType.Equity, Market.USA);
+            var option = Symbol.CreateCanonicalOption(aapl, targetOption: "AAPL1");
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(option, false) ?? Enumerable.Empty<Symbol>();
+
+            Assert.IsFalse(options.Any(x => x.ID.Symbol == aapl.ID.Symbol), "The default AAPL chain was returned for the AAPL1 root");
+        }
+
         /// <summary>
         /// Tests the scenario where a market order transitions from a short position to a long position,
         /// crossing zero in the process. This test ensures the order status change events occur in the expected
