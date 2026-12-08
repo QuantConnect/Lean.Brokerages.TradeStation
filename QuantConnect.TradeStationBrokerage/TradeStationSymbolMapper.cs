@@ -163,7 +163,17 @@ public class TradeStationSymbolMapper : ISymbolMapper
             // An unmapped SID doesn't tell which company its ticker belongs to, so the ticker itself is the request
             return equity.Value;
         }
-        return SecurityIdentifier.Ticker(equity, utcTime.ConvertFromUtc(equity.GetSymbolExchangeTimeZone()));
+        return SecurityIdentifier.Ticker(equity, GetEquityExchangeDate(utcTime));
+    }
+
+    /// <summary>
+    /// Gets the date on the exchanges of TradeStation's equities, all in New York, at <paramref name="utcTime"/>.
+    /// </summary>
+    /// <param name="utcTime">The time, in UTC.</param>
+    /// <returns>The exchange date, read without the market hours database, which a deployment can lack.</returns>
+    internal static DateTime GetEquityExchangeDate(DateTime utcTime)
+    {
+        return utcTime.ConvertFromUtc(TimeZones.NewYork).Date;
     }
 
     /// <summary>

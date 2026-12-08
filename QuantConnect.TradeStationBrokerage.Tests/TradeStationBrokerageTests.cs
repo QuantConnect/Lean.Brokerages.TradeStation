@@ -363,6 +363,18 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
         }
 
         [Test]
+        public void LookupSymbolsReturnsNoChainForATickerAnotherEquityOwnsNow()
+        {
+            // The first VXX was delisted in 2019, and the VXX traded today is another equity
+            var delistedVxx = new Symbol(SecurityIdentifier.GenerateEquity("VXX", Market.USA, mappingResolveDate: new DateTime(2015, 01, 02)), "VXX");
+            Assert.AreNotEqual(Symbol.Create("VXX", SecurityType.Equity, Market.USA), delistedVxx);
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(delistedVxx), false) ?? Enumerable.Empty<Symbol>();
+
+            Assert.IsEmpty(options);
+        }
+
+        [Test]
         public void LookupSymbolsDoesNotReturnTheDefaultChainForAnotherRoot()
         {
             var aapl = Symbol.Create("AAPL", SecurityType.Equity, Market.USA);

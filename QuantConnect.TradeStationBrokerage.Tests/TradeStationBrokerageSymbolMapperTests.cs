@@ -14,7 +14,9 @@
 */
 
 using System;
+using System.IO;
 using NUnit.Framework;
+using QuantConnect.Configuration;
 using QuantConnect.Tests;
 using QuantConnect.Securities;
 using System.Collections.Generic;
@@ -332,6 +334,31 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
             Assert.AreEqual("GOOG", TradeStationSymbolMapper.GetEquityTicker(goog, DateTime.UtcNow));
             Assert.AreEqual("GOOG 241206P180", _symbolMapper.GetBrokerageSymbol(option));
+        }
+
+        [Test]
+        public void FormatsAnEquityOptionWithoutTheMarketHoursDatabase()
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+            var option = Symbol.CreateOption(googl, Market.USA, SecurityType.Option.DefaultOptionStyle(), OptionRight.Put, 180m, new DateTime(2024, 12, 06));
+            var dataFolder = Config.Get("data-folder");
+            var emptyDataFolder = Directory.CreateTempSubdirectory().FullName;
+            try
+            {
+                // GOOGL's map file is read already, so only the market hours database would be read from the empty data folder
+                Config.Set("data-folder", emptyDataFolder);
+                Globals.Reset();
+                MarketHoursDatabase.Reset();
+
+                Assert.AreEqual("GOOGL 241206P180", _symbolMapper.GetBrokerageSymbol(option));
+            }
+            finally
+            {
+                Config.Set("data-folder", dataFolder);
+                Globals.Reset();
+                MarketHoursDatabase.Reset();
+                Directory.Delete(emptyDataFolder);
+            }
         }
     }
 }

@@ -54,24 +54,31 @@ public partial class TradeStationBrokerage : IDataQueueUniverseProvider
         Task.Run(async () =>
         {
             var underlying = symbol.Underlying;
-            string brokerageSymbol, underlyingTicker, optionTicker;
-            if (symbol.SecurityType == SecurityType.Option && symbol.ID.Symbol == underlying.ID.Symbol)
+            // A mapped equity's own option root trades under the equity's current ticker (GOOGL), not its SID's first one (GOOG)
+            var equityRoot = symbol.SecurityType == SecurityType.Option && symbol.ID.Symbol == underlying.ID.Symbol
+                && underlying.ID.Date != SecurityIdentifier.DefaultDate;
+            string brokerageSymbol;
+            if (equityRoot)
             {
-                // A default equity option root trades under the underlying's current ticker (GOOGL), not its SID's first one (GOOG).
-                // The mapper isn't asked: it would cache a stale Value (GOOG) as this underlying.
-                brokerageSymbol = underlyingTicker = optionTicker = TradeStationSymbolMapper.GetEquityTicker(underlying, DateTime.UtcNow);
+                var exchangeDate = TradeStationSymbolMapper.GetEquityExchangeDate(DateTime.UtcNow);
+                brokerageSymbol = SecurityIdentifier.Ticker(underlying, exchangeDate);
+                if (SecurityIdentifier.GenerateEquity(brokerageSymbol, Market.USA, mappingResolveDate: exchangeDate) != underlying.ID)
+                {
+                    // The ticker belongs to another equity now, such as a delisted equity's reused ticker: its chain isn't this one
+                    return;
+                }
+                // The contracts keep the requested SID: the mapper would resolve the ticker on the host's date, which can be another day.
+                // It isn't asked for the brokerage symbol either: it would cache a stale Value (GOOG) as this underlying.
+                underlying = new Symbol(underlying.ID, brokerageSymbol);
             }
             else
             {
                 brokerageSymbol = _symbolMapper.GetBrokerageSymbol(underlying);
-                underlyingTicker = underlying.Value;
-                optionTicker = symbol.ID.Symbol;
             }
             await foreach (var optionParameters in _tradeStationApiClient.GetOptionExpirationsAndStrikes(brokerageSymbol))
             {
-                var ticker = TakeCorrectSymbolByExpirationType(optionParameters.expirationType, underlyingTicker, optionTicker);
-
-                if (ticker != optionTicker)
+                // Every expiration of an equity's own root is in its chain, while an index's can belong to another root
+                if (!equityRoot && TakeCorrectSymbolByExpirationType(optionParameters.expirationType, underlying.Value, symbol.ID.Symbol) != symbol.ID.Symbol)
                 {
                     // Skip this iteration if the ticker does not match the main symbol (e.g., NDXP 3JLXPT2SU). 
                     // This ensures we only process options data relevant to the current symbol.
@@ -82,8 +89,9 @@ public partial class TradeStationBrokerage : IDataQueueUniverseProvider
                 {
                     foreach (var right in _optionRights)
                     {
-                        blockingOptionCollection.Add(_symbolMapper.GetLeanSymbol(ticker, symbol.SecurityType, Market.USA,
-                            optionParameters.expirationDate, optionStrike, right));
+                        blockingOptionCollection.Add(equityRoot
+                            ? Symbol.CreateOption(underlying, Market.USA, SecurityType.Option.DefaultOptionStyle(), right, optionStrike, optionParameters.expirationDate)
+                            : _symbolMapper.GetLeanSymbol(symbol.ID.Symbol, symbol.SecurityType, Market.USA, optionParameters.expirationDate, optionStrike, right));
                     }
                 }
             }
