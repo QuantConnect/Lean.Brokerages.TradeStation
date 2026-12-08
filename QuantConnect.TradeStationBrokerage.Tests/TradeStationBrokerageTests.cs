@@ -349,6 +349,20 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
         }
 
         [Test]
+        public void LookupSymbolsKeepsTheTickerOfAnUnmappedUnderlying()
+        {
+            // Created without Lean's mapping, GOOG is the literal ticker: Class C today, not the SID's first owner (Class A)
+            var goog = new Symbol(SecurityIdentifier.GenerateEquity("GOOG", Market.USA, mapSymbol: false), "GOOG");
+            var classC = Symbol.Create("GOOG", SecurityType.Equity, Market.USA);
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(goog), false).ToList();
+
+            Assert.IsNotEmpty(options);
+            Assert.IsTrue(options.All(x => x.Underlying == classC && x.Underlying.Value == "GOOG"));
+            Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+        }
+
+        [Test]
         public void LookupSymbolsDoesNotReturnTheDefaultChainForAnotherRoot()
         {
             var aapl = Symbol.Create("AAPL", SecurityType.Equity, Market.USA);

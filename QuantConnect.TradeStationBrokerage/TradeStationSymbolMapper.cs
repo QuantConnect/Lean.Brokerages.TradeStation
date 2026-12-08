@@ -145,9 +145,25 @@ public class TradeStationSymbolMapper : ISymbolMapper
     {
         var ticker = symbol.ID.SecurityType == SecurityType.IndexOption
             ? symbol.Canonical.Value.Replace("?", string.Empty)
-            : SecurityIdentifier.Ticker(symbol.Underlying, DateTime.UtcNow);
+            : GetEquityTicker(symbol.Underlying, DateTime.UtcNow);
         // TradeStation rejects strikes with trailing zeros (327.500 -> 327.5); keep the separator culture-invariant
         return $"{ticker} {symbol.ID.Date:yyMMdd}{symbol.ID.OptionRight.ToString()[0]}{symbol.ID.StrikePrice.NormalizeToStr()}";
+    }
+
+    /// <summary>
+    /// Gets the ticker an equity trades under on its exchange's date at <paramref name="utcTime"/>, resolved by its SID.
+    /// </summary>
+    /// <param name="equity">The equity symbol.</param>
+    /// <param name="utcTime">The time, in UTC.</param>
+    /// <returns>The equity's ticker on that date, or its own ticker when it was created without Lean's mapping.</returns>
+    internal static string GetEquityTicker(Symbol equity, DateTime utcTime)
+    {
+        if (equity.ID.Date == SecurityIdentifier.DefaultDate)
+        {
+            // An unmapped SID doesn't tell which company its ticker belongs to, so the ticker itself is the request
+            return equity.Value;
+        }
+        return SecurityIdentifier.Ticker(equity, utcTime.ConvertFromUtc(equity.GetSymbolExchangeTimeZone()));
     }
 
     /// <summary>

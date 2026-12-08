@@ -303,5 +303,35 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             var convertedBrokerageSymbol = _symbolMapper.GetBrokerageSymbol(convertedLeanSymbol);
             Assert.AreEqual(brokerageSymbol, convertedBrokerageSymbol);
         }
+
+        // Alphabet Class A traded as GOOG through 2014-04-02 (New York), then as GOOGL
+        [TestCase("2014-04-03T00:30:00", "GOOG")]
+        [TestCase("2014-04-03T14:00:00", "GOOGL")]
+        public void ResolvesTheEquityTickerOnTheExchangeDate(DateTime utcTime, string expectedTicker)
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+
+            Assert.AreEqual(expectedTicker, TradeStationSymbolMapper.GetEquityTicker(googl, utcTime));
+        }
+
+        [Test]
+        public void ResolvesTheEquityTickerBySid()
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+            // Class A's SID under the ticker it first traded as, which is Class C's ticker today
+            var staleGoogl = new Symbol(googl.ID, "GOOG");
+
+            Assert.AreEqual("GOOGL", TradeStationSymbolMapper.GetEquityTicker(staleGoogl, DateTime.UtcNow));
+        }
+
+        [Test]
+        public void KeepsTheTickerOfAnUnmappedEquity()
+        {
+            var goog = new Symbol(SecurityIdentifier.GenerateEquity("GOOG", Market.USA, mapSymbol: false), "GOOG");
+            var option = Symbol.CreateOption(goog, Market.USA, SecurityType.Option.DefaultOptionStyle(), OptionRight.Put, 180m, new DateTime(2024, 12, 06));
+
+            Assert.AreEqual("GOOG", TradeStationSymbolMapper.GetEquityTicker(goog, DateTime.UtcNow));
+            Assert.AreEqual("GOOG 241206P180", _symbolMapper.GetBrokerageSymbol(option));
+        }
     }
 }

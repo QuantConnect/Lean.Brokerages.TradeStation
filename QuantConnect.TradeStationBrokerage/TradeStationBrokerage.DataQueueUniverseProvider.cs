@@ -54,13 +54,18 @@ public partial class TradeStationBrokerage : IDataQueueUniverseProvider
         Task.Run(async () =>
         {
             var underlying = symbol.Underlying;
-            var brokerageSymbol = _symbolMapper.GetBrokerageSymbol(underlying);
-            var underlyingTicker = underlying.Value;
-            var optionTicker = symbol.ID.Symbol;
-            if (symbol.SecurityType == SecurityType.Option && optionTicker == underlying.ID.Symbol)
+            string brokerageSymbol, underlyingTicker, optionTicker;
+            if (symbol.SecurityType == SecurityType.Option && symbol.ID.Symbol == underlying.ID.Symbol)
             {
-                // A default equity option root trades under the underlying's current ticker (GOOGL), not its SID's first one (GOOG)
-                brokerageSymbol = underlyingTicker = optionTicker = SecurityIdentifier.Ticker(underlying, DateTime.UtcNow);
+                // A default equity option root trades under the underlying's current ticker (GOOGL), not its SID's first one (GOOG).
+                // The mapper isn't asked: it would cache a stale Value (GOOG) as this underlying.
+                brokerageSymbol = underlyingTicker = optionTicker = TradeStationSymbolMapper.GetEquityTicker(underlying, DateTime.UtcNow);
+            }
+            else
+            {
+                brokerageSymbol = _symbolMapper.GetBrokerageSymbol(underlying);
+                underlyingTicker = underlying.Value;
+                optionTicker = symbol.ID.Symbol;
             }
             await foreach (var optionParameters in _tradeStationApiClient.GetOptionExpirationsAndStrikes(brokerageSymbol))
             {
