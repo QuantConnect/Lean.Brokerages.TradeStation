@@ -22,6 +22,7 @@ using QuantConnect.Orders;
 using QuantConnect.Logging;
 using QuantConnect.Interfaces;
 using QuantConnect.Securities;
+using QuantConnect.Securities.Option;
 using System.Collections.Generic;
 using QuantConnect.Tests.Brokerages;
 using QuantConnect.Orders.TimeInForces;
@@ -294,6 +295,7 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
         [TestCase("AAPL", SecurityType.Option)]
         [TestCase("SPY", SecurityType.Option)]
+        [TestCase("GOOGL", SecurityType.Option)]
         [TestCase("SPX", SecurityType.IndexOption)]
         [TestCase("VIX", SecurityType.IndexOption)]
         [TestCase("VIXW", SecurityType.IndexOption)]
@@ -324,7 +326,66 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
             var mainSymbol = option.ID.Symbol;
             Assert.IsTrue(options.All(x => x.ID.Symbol == mainSymbol));
+            Assert.IsTrue(options.All(x => x.Underlying == option.Underlying && x.Underlying.Value == option.Underlying.Value));
+
+            if (securityType == SecurityType.Option)
+            {
+                Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+            }
         }
+
+        [Test]
+        public void LookupSymbolsResolvesTheUnderlyingCurrentTickerBySid()
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+            // Class A's SID under the ticker it first traded as, which is Class C's ticker today
+            var option = Symbol.CreateCanonicalOption(new Symbol(googl.ID, "GOOG"));
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(option, false).ToList();
+
+            Assert.IsNotEmpty(options);
+            Assert.IsTrue(options.All(x => x.Underlying == googl && x.Underlying.Value == "GOOGL"));
+            Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+        }
+
+        [Test]
+        public void LookupSymbolsKeepsTheTickerOfAnUnmappedUnderlying()
+        {
+            // Created without Lean's mapping, GOOG is the literal ticker: Class C today, not the SID's first owner (Class A)
+            var goog = new Symbol(SecurityIdentifier.GenerateEquity("GOOG", Market.USA, mapSymbol: false), "GOOG");
+            var classC = Symbol.Create("GOOG", SecurityType.Equity, Market.USA);
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(goog), false).ToList();
+
+            Assert.IsNotEmpty(options);
+            Assert.IsTrue(options.All(x => x.Underlying == classC && x.Underlying.Value == "GOOG"));
+            Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+        }
+
+        [Test]
+        public void LookupSymbolsReturnsNoChainForATickerAnotherEquityOwnsNow()
+        {
+            // The first VXX was delisted in 2019, and the VXX traded today is another equity
+            var delistedVxx = new Symbol(SecurityIdentifier.GenerateEquity("VXX", Market.USA, mappingResolveDate: new DateTime(2015, 01, 02)), "VXX");
+            Assert.AreNotEqual(Symbol.Create("VXX", SecurityType.Equity, Market.USA), delistedVxx);
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(delistedVxx), false);
+
+            Assert.IsNotNull(options);
+            Assert.IsEmpty(options);
+        }
+
+        [Test]
+        public void LookupSymbolsDoesNotReturnTheDefaultChainForAnotherRoot()
+        {
+            var aapl = Symbol.Create("AAPL", SecurityType.Equity, Market.USA);
+            var option = Symbol.CreateCanonicalOption(aapl, targetOption: "AAPL1");
+
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(option, false) ?? Enumerable.Empty<Symbol>();
+
+            Assert.IsFalse(options.Any(x => x.ID.Symbol == aapl.ID.Symbol), "The default AAPL chain was returned for the AAPL1 root");
+        }
+
         /// <summary>
         /// Tests the scenario where a market order transitions from a short position to a long position,
         /// crossing zero in the process. This test ensures the order status change events occur in the expected
