@@ -369,8 +369,9 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             var delistedVxx = new Symbol(SecurityIdentifier.GenerateEquity("VXX", Market.USA, mappingResolveDate: new DateTime(2015, 01, 02)), "VXX");
             Assert.AreNotEqual(Symbol.Create("VXX", SecurityType.Equity, Market.USA), delistedVxx);
 
-            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(delistedVxx), false) ?? Enumerable.Empty<Symbol>();
+            var options = (Brokerage as IDataQueueUniverseProvider).LookupSymbols(Symbol.CreateCanonicalOption(delistedVxx), false);
 
+            Assert.IsNotNull(options);
             Assert.IsEmpty(options);
         }
 

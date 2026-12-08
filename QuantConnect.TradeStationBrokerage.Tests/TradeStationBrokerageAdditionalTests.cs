@@ -978,6 +978,77 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
             Assert.AreEqual(-1, order.Quantity);
         }
 
+        private static IEnumerable<TestCaseData> LookupSymbolsQueriesTheEquityCurrentTickerTestCases()
+        {
+            var googl = Symbol.Create("GOOGL", SecurityType.Equity, Market.USA);
+            // Class A's SID under the ticker it first traded as, which is Class C's ticker today
+            yield return new TestCaseData(new Symbol(googl.ID, "GOOG"), "GOOGL").SetArgDisplayNames("GOOGL");
+            // A dated SID without map data: its owner is unknown, so its own ticker is looked up
+            yield return new TestCaseData(new Symbol(SecurityIdentifier.GenerateEquity(new DateTime(2015, 01, 02), "ZZZQ", Market.USA), "ZZZQ"), "ZZZQ")
+                .SetArgDisplayNames("NoMapData");
+        }
+
+        [TestCaseSource(nameof(LookupSymbolsQueriesTheEquityCurrentTickerTestCases))]
+        public void LookupSymbolsQueriesTheEquityCurrentTicker(Symbol underlying, string expectedTicker)
+        {
+            var requests = new List<string>();
+            var brokerage = CreateBrokerageWithOptionChain(requests, """
+                {"Expirations":[{"Date":"2027-01-08T00:00:00Z","Type":"Weekly"},{"Date":"2027-01-11T00:00:00Z","Type":"Other"},{"Date":"2027-01-15T00:00:00Z","Type":"Monthly"}]}
+                """);
+            var option = Symbol.CreateCanonicalOption(underlying);
+
+            var options = brokerage.LookupSymbols(option, false).ToList();
+
+            Assert.AreEqual($"/v3/marketdata/options/expirations/{expectedTicker}", requests.First());
+            Assert.IsTrue(requests.All(x => x.StartsWith($"/v3/marketdata/options/expirations/{expectedTicker}")
+                || x.StartsWith($"/v3/marketdata/options/strikes/{expectedTicker}?")), string.Join(", ", requests));
+            // The Other expiration can belong to another root of the equity, so it isn't in this chain
+            CollectionAssert.AreEquivalent(new[] { new DateTime(2027, 01, 08), new DateTime(2027, 01, 15) }, options.Select(x => x.ID.Date).Distinct());
+            Assert.AreEqual(2 * 2 * 2, options.Count);
+            Assert.IsTrue(options.All(x => x.ID.Symbol == option.ID.Symbol && x.Underlying == underlying && x.Underlying.Value == expectedTicker));
+        }
+
+        [Test]
+        public void LookupSymbolsReturnsAnEmptyChainForATickerAnotherEquityOwnsNow()
+        {
+            // The first VXX was delisted in 2019, and the VXX traded today is another equity
+            var delistedVxx = new Symbol(SecurityIdentifier.GenerateEquity("VXX", Market.USA, mappingResolveDate: new DateTime(2015, 01, 02)), "VXX");
+            Assert.AreNotEqual(Symbol.Create("VXX", SecurityType.Equity, Market.USA), delistedVxx);
+            var requests = new List<string>();
+            var brokerage = CreateBrokerageWithOptionChain(requests, """{"Expirations":[{"Date":"2027-01-15T00:00:00Z","Type":"Monthly"}]}""");
+
+            var options = brokerage.LookupSymbols(Symbol.CreateCanonicalOption(delistedVxx), false);
+
+            Assert.IsNotNull(options);
+            Assert.IsEmpty(options);
+            Assert.IsEmpty(requests);
+        }
+
+        /// <summary>
+        /// Creates a brokerage whose API serves the given expirations, each with the strikes 300 and 310, and records the requested paths
+        /// </summary>
+        private static TradeStationBrokerage CreateBrokerageWithOptionChain(List<string> requests, string expirationsJson)
+        {
+            var handler = new TestHttpMessageHandler((request, _) =>
+            {
+                var path = request.RequestUri.PathAndQuery;
+                lock (requests)
+                {
+                    requests.Add(path);
+                }
+                var json = path.Contains("/options/expirations/") ? expirationsJson : """{"SpreadType":"Single","Strikes":[["300"],["310"]]}""";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+            });
+            var httpClient = new HttpClientRetryWrapper("https://api.test/", handler, maxRetries: 1, ctsAttemptTimeout: TimeSpan.FromSeconds(10), backOffDelay: TimeSpan.Zero);
+            // The parameterless constructor skips the subscription validation; set only what the lookup needs
+            var brokerage = new TradeStationBrokerage();
+            void SetField(string name, object value) =>
+                typeof(TradeStationBrokerage).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(brokerage, value);
+            SetField("_tradeStationApiClient", new TradeStationApiClient(httpClient, "123", messageReceived: null));
+            SetField("_symbolMapper", new TradeStationSymbolMapper());
+            return brokerage;
+        }
+
         private static IEnumerable<TestCaseData> GetOpenOrdersTrailingStopRawJsonTestCases()
         {
             var le = Symbol.CreateFuture(Futures.Meats.LiveCattle, Market.CME, new DateTime(2027, 02, 26));

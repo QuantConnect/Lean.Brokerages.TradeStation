@@ -49,36 +49,38 @@ public partial class TradeStationBrokerage : IDataQueueUniverseProvider
             Log.Error($"{nameof(TradeStationBrokerage)}.{nameof(LookupSymbols)}: The provided symbol is not an option. SecurityType: " + symbol.SecurityType);
             return Enumerable.Empty<Symbol>();
         }
+        var underlying = symbol.Underlying;
+        // A mapped equity's own option root trades under the equity's current ticker (GOOGL), not its SID's first one (GOOG)
+        var equityRoot = symbol.SecurityType == SecurityType.Option && symbol.ID.Symbol == underlying.ID.Symbol
+            && underlying.ID.Date != SecurityIdentifier.DefaultDate;
+        var brokerageSymbol = default(string);
+        if (equityRoot)
+        {
+            var exchangeDate = TradeStationSymbolMapper.GetEquityExchangeDate(DateTime.UtcNow);
+            brokerageSymbol = SecurityIdentifier.Ticker(underlying, exchangeDate);
+            var tickerOwner = SecurityIdentifier.GenerateEquity(brokerageSymbol, Market.USA, mappingResolveDate: exchangeDate);
+            if (tickerOwner.Date != SecurityIdentifier.DefaultDate && tickerOwner != underlying.ID)
+            {
+                // The ticker belongs to another equity now, such as a delisted equity's reused ticker: its chain isn't this one.
+                // Without map data the owner is unknown (default date), so the ticker is looked up as before.
+                return Enumerable.Empty<Symbol>();
+            }
+            // The contracts keep the requested SID: the mapper would resolve the ticker on the host's date, which can be another day.
+            // It isn't asked for the brokerage symbol either: it would cache a stale Value (GOOG) as this underlying.
+            underlying = new Symbol(underlying.ID, brokerageSymbol);
+        }
+
         var blockingOptionCollection = new BlockingCollection<Symbol>();
 
         Task.Run(async () =>
         {
-            var underlying = symbol.Underlying;
-            // A mapped equity's own option root trades under the equity's current ticker (GOOGL), not its SID's first one (GOOG)
-            var equityRoot = symbol.SecurityType == SecurityType.Option && symbol.ID.Symbol == underlying.ID.Symbol
-                && underlying.ID.Date != SecurityIdentifier.DefaultDate;
-            string brokerageSymbol;
-            if (equityRoot)
-            {
-                var exchangeDate = TradeStationSymbolMapper.GetEquityExchangeDate(DateTime.UtcNow);
-                brokerageSymbol = SecurityIdentifier.Ticker(underlying, exchangeDate);
-                if (SecurityIdentifier.GenerateEquity(brokerageSymbol, Market.USA, mappingResolveDate: exchangeDate) != underlying.ID)
-                {
-                    // The ticker belongs to another equity now, such as a delisted equity's reused ticker: its chain isn't this one
-                    return;
-                }
-                // The contracts keep the requested SID: the mapper would resolve the ticker on the host's date, which can be another day.
-                // It isn't asked for the brokerage symbol either: it would cache a stale Value (GOOG) as this underlying.
-                underlying = new Symbol(underlying.ID, brokerageSymbol);
-            }
-            else
-            {
-                brokerageSymbol = _symbolMapper.GetBrokerageSymbol(underlying);
-            }
+            brokerageSymbol ??= _symbolMapper.GetBrokerageSymbol(underlying);
             await foreach (var optionParameters in _tradeStationApiClient.GetOptionExpirationsAndStrikes(brokerageSymbol))
             {
-                // Every expiration of an equity's own root is in its chain, while an index's can belong to another root
-                if (!equityRoot && TakeCorrectSymbolByExpirationType(optionParameters.expirationType, underlying.Value, symbol.ID.Symbol) != symbol.ID.Symbol)
+                // An equity's own root lists every standard expiration under its ticker, while an index's can belong to another root.
+                // An Other expiration can belong to another root of the equity (AAPL1), and its strikes don't say which.
+                if (equityRoot ? optionParameters.expirationType == ExpirationType.Other
+                    : TakeCorrectSymbolByExpirationType(optionParameters.expirationType, underlying.Value, symbol.ID.Symbol) != symbol.ID.Symbol)
                 {
                     // Skip this iteration if the ticker does not match the main symbol (e.g., NDXP 3JLXPT2SU). 
                     // This ensures we only process options data relevant to the current symbol.
