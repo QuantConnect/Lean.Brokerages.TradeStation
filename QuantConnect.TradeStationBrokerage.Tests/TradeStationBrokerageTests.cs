@@ -22,6 +22,7 @@ using QuantConnect.Orders;
 using QuantConnect.Logging;
 using QuantConnect.Interfaces;
 using QuantConnect.Securities;
+using QuantConnect.Securities.Option;
 using System.Collections.Generic;
 using QuantConnect.Tests.Brokerages;
 using QuantConnect.Orders.TimeInForces;
@@ -294,6 +295,7 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
         [TestCase("AAPL", SecurityType.Option)]
         [TestCase("SPY", SecurityType.Option)]
+        [TestCase("GOOGL", SecurityType.Option)]
         [TestCase("SPX", SecurityType.IndexOption)]
         [TestCase("VIX", SecurityType.IndexOption)]
         [TestCase("VIXW", SecurityType.IndexOption)]
@@ -324,6 +326,12 @@ namespace QuantConnect.Brokerages.TradeStation.Tests
 
             var mainSymbol = option.ID.Symbol;
             Assert.IsTrue(options.All(x => x.ID.Symbol == mainSymbol));
+            Assert.IsTrue(options.All(x => x.Underlying == option.Underlying && x.Underlying.Value == option.Underlying.Value));
+
+            if (securityType == SecurityType.Option)
+            {
+                Assert.IsTrue(options.Any(OptionSymbol.IsStandard), "The monthly expirations are missing");
+            }
         }
         /// <summary>
         /// Tests the scenario where a market order transitions from a short position to a long position,

@@ -55,11 +55,13 @@ public partial class TradeStationBrokerage : IDataQueueUniverseProvider
         {
             var underlying = symbol.Underlying;
             var brokerageSymbol = _symbolMapper.GetBrokerageSymbol(underlying);
+            // Equity options trade under the underlying's current ticker (GOOGL), not the SID's first ticker (GOOG)
+            var optionTicker = symbol.SecurityType == SecurityType.IndexOption ? symbol.ID.Symbol : underlying.Value;
             await foreach (var optionParameters in _tradeStationApiClient.GetOptionExpirationsAndStrikes(brokerageSymbol))
             {
-                var ticker = TakeCorrectSymbolByExpirationType(optionParameters.expirationType, symbol.Underlying.Value, symbol.ID.Symbol);
+                var ticker = TakeCorrectSymbolByExpirationType(optionParameters.expirationType, underlying.Value, optionTicker);
 
-                if (ticker != symbol.ID.Symbol)
+                if (ticker != optionTicker)
                 {
                     // Skip this iteration if the ticker does not match the main symbol (e.g., NDXP 3JLXPT2SU). 
                     // This ensures we only process options data relevant to the current symbol.
